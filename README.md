@@ -376,3 +376,28 @@ env -u CHAT_EXPORT_ONLY_LOCAL_DATE ruby reconcile_exports.rb /Users/davidnorris/
 7. delete window.__chatProjectBatchLimit;
 8. cd /Users/davidnorris/code/export-chats-tooling && pbcopy < .state/project_batch_console.js
 9. <after> cd /Users/davidnorris/code/export-chats-tooling && env -u CHAT_EXPORT_ONLY_LOCAL_DATE ruby reconcile_exports.rb && /Users/davidnorris/code/export-chats-data && "/Users/davidnorris/code/export-chats-data/2026-10-23 - AdventureFinder Nightly Project Inventory.json"
+
+### Shorthand Chat Commands
+- `caffeinate -dimsu`
+- `cd /Users/davidnorris/code/export-chats-tooling && pbcopy < project_inventory.js`
+- `cd /Users/davidnorris/code/export-chats-tooling && ruby reconcile_exports.rb`
+- `cd /Users/davidnorris/code/export-chats-tooling && ruby capture_watch.rb`
+- `cd /Users/davidnorris/code/export-chats-tooling && pbcopy < .state/project_batch_console.js`
+- `cd /Users/davidnorris/code/export-chats-tooling && ruby reconcile_exports.rb`
+
+### Shorthand CLI Commands
+#### 1. Preview eligible imports without changing the archive.
+cd ~/code/export-chats-tooling && ruby import_codex_sessions.rb \
+  --source "$HOME/.codex/sessions" \
+  --data-repo "$HOME/code/export-chats-data" \
+  --settled-only --dry-run
+#### 2. Import eligible sessions.
+cd ~/code/export-chats-tooling && ruby import_codex_sessions.rb \
+  --source "$HOME/.codex/sessions" \
+  --data-repo "$HOME/code/export-chats-data" \
+  --settled-only
+#### 3. Verify idempotency: imported=0, failed=0, conflicting=0.
+cd ~/code/export-chats-tooling && ruby import_codex_sessions.rb \
+  --source "$HOME/.codex/sessions" \
+  --data-repo "$HOME/code/export-chats-data" \
+  --settled-only --dry-run
