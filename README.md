@@ -262,8 +262,9 @@ Partial discovery assumes descending update ordering across the unseen suffix;
 a locally ordered prefix cannot establish it. Seven-day audits bound recovery
 for visible backdated records during successful daily operation. Pagination
 checks cannot prove an atomic server snapshot or recover records never exposed. This is not a general account-wide exporter. Historical
-AdventureFinder schema names remain for compatibility, and checkpoints support
-one project per tooling checkout.
+AdventureFinder schema names remain for compatibility. Default commands retain
+the original archive and checkpoints. See the [Monster Finder workflow](AUTOMATED_EXPORT.md#monster-finder)
+for the separate archive and checkpoints in this same checkout.
 
 Markdown captures supported visible conversation text; images, audio, and other
 non-text content may appear as placeholders rather than original media. The raw

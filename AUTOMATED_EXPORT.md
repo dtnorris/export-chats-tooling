@@ -424,10 +424,9 @@ path and inventory path may also be supplied as the first and second arguments:
 ruby reconcile_exports.rb /path/to/archive "/path/to/archive/YYYY-MM-DD - ChatGPT <project-id> Project Inventory.json"
 ```
 
-Use one archive per project. If inventories for several projects share a
-directory, always supply the exact JSON path; default discovery does not select
-a project for you. The existing `.state/` checkpoints support one project at a
-time, so use separate tooling checkouts when archiving several projects.
+Use one archive per project. Default commands and `--project adventure-finder`
+keep the original paths. See [Monster Finder](#monster-finder) for its separate
+archive and checkpoints. Keep positional paths for legacy archives only.
 
 Review `.state/reconciliation.json`. Historical matching uses unique normalized
 titles or creation dates for duplicate titles, and records its evidence separately.
@@ -538,3 +537,22 @@ have only ignored `.state/` changes; the data repository should contain additive
 `versions/` evidence. Earlier raw/Markdown files must remain unchanged.
 
 If you continue adding manual exports while the batch system is stopped, rerun `ruby reconcile_exports.rb` before restarting so the pending queue incorporates those files.
+
+## Monster Finder
+
+Use the sibling data checkout with its Adventure Finder binding and the
+private `projects/monster-finder/.project-id` marker. The marker must match
+the project URL and the account must match the existing root archive.
+Run one watcher at a time when sharing Downloads.
+
+1. Open Monster Finder in a fresh browser tab and run the plain
+   `project_inventory.js` for the initial exhaustive scan. Move its JSON and
+   CSV to `../export-chats-data/projects/monster-finder/`. On subsequent scans
+   use `.state/monster-finder/project_inventory_console.js`.
+2. Run `env -u CHAT_EXPORT_ONLY_LOCAL_DATE ruby reconcile_exports.rb --project monster-finder`.
+   Check the selected inventory, coverage and pending counts.
+3. Run `ruby capture_watch.rb --project monster-finder` in a second terminal.
+   In the same project tab use `.state/monster-finder/project_batch_console.js`
+   for the two-chat smoke test before a full batch.
+4. After downloads drain, stop the watcher and repeat step 2. Check completion
+   and freshness separately. Restart the watcher for each new queue.

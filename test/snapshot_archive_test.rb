@@ -488,6 +488,78 @@ class SnapshotArchiveTest < Minitest::Test
     values
   end
 
+  # Run both CLI entry points against sibling fixture archives with a shared
+  # conversation ID. Wrong inventories and queues must fail before state writes.
+  def test_monster_finder_cli_isolation
+    tooling = File.join(@root, "tooling")
+    data = File.join(@root, "export-chats-data")
+    monster = File.join(data, "projects/monster-finder")
+    state = File.join(tooling, ".state")
+    scoped = File.join(state, "monster-finder")
+    FileUtils.mkdir_p([tooling, monster])
+    Dir.glob(File.expand_path("../*.{rb,js}", __dir__)).each { |source| FileUtils.cp(source, tooling) }
+    env = { "CHAT_EXPORT_DOWNLOAD_DIR" => @downloads, "CHAT_EXPORT_ONLY_LOCAL_DATE" => nil }
+    cli = lambda do |script, *args, success: true|
+      _, errors, status = Open3.capture3(env, RbConfig.ruby, File.join(tooling, script), *args)
+      assert_equal success, status.success?, errors
+    end
+    reconcile = "reconcile_exports.rb"
+    watch = "capture_watch.rb"
+    project = %w[--project monster-finder]
+    listing = "Synthetic Project Inventory.json"
+    File.binwrite(File.join(data, listing), JSON.generate(inventory))
+    cli.call(reconcile)
+    download = File.join(@downloads, "AFCHAT_test.json")
+    root_queue = read_json(File.join(state, "pending_ids.json"))
+    File.binwrite(download, JSON.generate(package(root_queue)))
+    cli.call(watch, "--once")
+    cli.call(reconcile, "--project", "adventure-finder")
+    assert_empty read_json(File.join(state, "pending_ids.json"))["pending"]
+    original = Dir.glob(File.join(state, "*")).to_h { |path| [path, File.binread(path)] }
+    binding = File.binread(File.join(data, "versions/binding.json"))
+
+    path = File.join(monster, listing)
+    File.binwrite(path, JSON.generate(inventory))
+    cli.call(reconcile, *project, success: false)
+    id = "g-p-" + "a" * 32
+    File.binwrite(File.join(monster, ".project-id"), id + "\n")
+    cli.call(reconcile, *project, success: false)
+    cli.call(reconcile, monster, success: false)
+    cli.call(reconcile, "--project", "../other", success: false)
+    cli.call(watch, *project, data, "--once", success: false)
+    refute File.exist?(scoped)
+
+    %w[other-account account-test].each do |account|
+      value = inventory.reject { |key, _| key == "checkpoint_sha256" }.merge("project_id" => id, "account_id" => account)
+      value["checkpoint_sha256"] = Digest::SHA256.hexdigest(ReconcileHelpers.checkpoint_encoding(value))
+      File.binwrite(path, JSON.generate(value))
+      cli.call(reconcile, *project, success: account == "account-test")
+      refute File.exist?(scoped) if account == "other-account"
+    end
+    queue_path = File.join(scoped, "pending_ids.json")
+    queue = read_json(queue_path)
+    assert_equal id, queue["project_id"]
+    assert_equal ["old-chat"], queue["pending"].map { |entry| entry["id"] }
+    %w[project_inventory_console.js project_batch_console.js].each do |name|
+      assert_includes File.binread(File.join(scoped, name)), id
+    end
+    File.binwrite(queue_path, JSON.generate(root_queue))
+    cli.call(watch, *project, "--once", success: false)
+    refute File.exist?(File.join(scoped, "capture_status.json"))
+    File.binwrite(queue_path, JSON.generate(queue))
+    File.binwrite(download, JSON.generate(package(queue)))
+    cli.call(watch, *project, "--once")
+    refute File.exist?(download)
+    assert_equal id, read_json(File.join(monster, "versions/binding.json"))["project_id"]
+    cli.call(reconcile, *project)
+    assert_empty read_json(queue_path)["pending"]
+    original.each { |file, bytes| assert_equal bytes, File.binread(file), file }
+    assert_equal binding, File.binread(File.join(data, "versions/binding.json"))
+    saved = File.binread(queue_path)
+    cli.call(reconcile)
+    assert_equal saved, File.binread(queue_path)
+  end
+
   # New-process full/cold/warm CLI decisions agree through actual browser fixture
   # and watcher ingestion, recovery limiting, completion and date-scoped selection.
   def test_cache_cli_equivalence_and_browser_watcher_journey

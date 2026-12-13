@@ -16,7 +16,7 @@ POLL_SECONDS = 1.0
 class CaptureWatch
   # Read explicit archive/download/state paths and an optional one-pass flag.
   # Raises on invalid queue/binding or filesystem errors; never trusts old status.
-  def initialize(data_repo:, download_dir:, once: false, state_dir: STATE_DIR, fault: nil)
+  def initialize(data_repo:, download_dir:, once: false, state_dir: STATE_DIR, fault: nil, expected_project: nil)
     @data_repo = File.expand_path(data_repo)
     @download_dir = File.expand_path(download_dir)
     @state_dir = File.expand_path(state_dir)
@@ -32,6 +32,7 @@ class CaptureWatch
       current = File.dirname(current)
     end
     @queue = SnapshotArchive.queue!(SnapshotArchive.parse(File.binread(state_path!("pending_ids.json"))))
+    ExportProject.verify!(@queue, expected_project) if expected_project
     validate_existing_status!
     @archive = SnapshotArchive.new(root: @data_repo, project_id: @queue["project_id"], account_id: @queue["account_id"])
     @status = { "schema" => "adventurefinder-chat-capture-status/v0.3", "project_id" => @queue["project_id"],
@@ -180,9 +181,9 @@ if $PROGRAM_NAME == __FILE__
   args = ARGV.dup
   once = args.delete("--once")
   begin
-    CaptureWatch.new(data_repo: args[0] || DEFAULT_DATA_REPO,
-      download_dir: args[1] || DEFAULT_DOWNLOAD_DIR, once: !once.nil?).run
-  rescue CaptureWatchError, SnapshotArchiveError, SystemCallError, JSON::ParserError => error
+    options, download_dir = ExportProject.paths(args)
+    CaptureWatch.new(**options, download_dir: download_dir || DEFAULT_DOWNLOAD_DIR, once: !once.nil?).run
+  rescue CaptureWatchError, ReconcileError, SnapshotArchiveError, SystemCallError, JSON::ParserError => error
     warn "CAPTURE WATCH FAILED: #{error.message}"
     exit 1
   end

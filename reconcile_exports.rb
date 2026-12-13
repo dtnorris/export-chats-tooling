@@ -177,6 +177,48 @@ class ReconcileProgress
   end
 end
 
+# Resolve both commands to one archive and one checkpoint directory.
+module ExportProject
+  module_function
+
+  # Return keyword arguments and the optional second positional path.
+  # Reject unknown flags, mixed forms and missing or symlinked project markers.
+  def paths(args)
+    if args == %w[--project monster-finder]
+      archive = File.join(DEFAULT_DATA_REPO, "projects", "monster-finder")
+      marker = File.join(archive, ".project-id")
+      unless File.file?(marker) && File.realpath(marker) == marker
+        raise ReconcileError, "missing or unsafe Monster Finder project marker"
+      end
+      project_id = File.binread(marker).chomp
+      raise ReconcileError, "invalid project marker" unless /\Ag-p-[a-f0-9]{32}\z/.match?(project_id)
+      return [{ data_repo: archive, state_dir: File.join(STATE_DIR, "monster-finder"),
+        expected_project: project_id }, nil]
+    end
+
+    args = [] if args == %w[--project adventure-finder]
+    archive = args.first || DEFAULT_DATA_REPO
+    if args.length > 2 || args.any? { |arg| arg.start_with?("--") } || File.exist?(File.join(archive, ".project-id"))
+      raise ReconcileError, "use --project monster-finder or --project adventure-finder without positional paths"
+    end
+    [{ data_repo: archive }, args[1]]
+  end
+
+  # Verify the selected project and the existing account before any writes.
+  # Return nil or raise on mismatched, missing or unsafe root evidence.
+  def verify!(record, expected)
+    raise ReconcileError, "project ID mismatch" unless record["project_id"] == expected
+    path = File.join(DEFAULT_DATA_REPO, "versions", "binding.json")
+    raise ReconcileError, "unsafe root binding" unless File.realpath(path) == path
+    root = SnapshotArchive.verify!(SnapshotArchive.parse(File.binread(path)))
+    unless root["schema"] == "chat-archive-binding/v1" && root["account_id"] == record["account_id"] &&
+        SnapshotArchive.identity!(root["project_id"]) != expected
+      raise ReconcileError, "expected a distinct project on the Adventure Finder account"
+    end
+    nil
+  end
+end
+
 # Match known inventory IDs to archival evidence and write resumable queues.
 # Accepts explicit archive/inventory paths; raises ReconcileError on unsafe evidence.
 class ExportReconciler
@@ -186,7 +228,10 @@ class ExportReconciler
 
   # Resolve existing archive/inventory paths and optional progress reporter.
   # Does not write files; raises ReconcileError when required inputs are missing.
-  def initialize(data_repo:, inventory_path: nil, progress: ReconcileProgress.new)
+  def initialize(data_repo:, inventory_path: nil, progress: ReconcileProgress.new,
+      state_dir: STATE_DIR, expected_project: nil)
+    @state_dir = state_dir
+    @expected_project = expected_project
     @progress = progress
     @data_repo = File.expand_path(data_repo)
     raise ReconcileError, "data repo does not exist: #{@data_repo}" unless Dir.exist?(@data_repo)
@@ -200,6 +245,13 @@ class ExportReconciler
   def run
     @progress.start("Reading inventory")
     inventory = JSON.parse(File.binread(inventory_path))
+    if @expected_project
+      validate_state_paths!
+      unless inventory["schema"] == "adventurefinder-chat-project-inventory/v0.2" && !File.symlink?(inventory_path)
+        raise ReconcileError, "expected a local v0.2 project inventory"
+      end
+      ExportProject.verify!(inventory, @expected_project)
+    end
     project_id = inventory.fetch("project_id")
     records = inventory_records(inventory)
     inventory_by_id = records.to_h { |record| [record.fetch("id"), record] }
@@ -273,7 +325,7 @@ class ExportReconciler
     legacy_evidence = completed
     if inventory["schema"] == "adventurefinder-chat-project-inventory/v0.2"
       @progress.start("Checking snapshots", total: records.length)
-      cache_path = File.join(STATE_DIR, "snapshot_validation_cache.json") unless ENV["CHAT_EXPORT_FULL_VERIFY"] == "1"
+      cache_path = File.join(@state_dir, "snapshot_validation_cache.json") unless ENV["CHAT_EXPORT_FULL_VERIFY"] == "1"
       archive = SnapshotArchive.new(root: data_repo, project_id: project_id, account_id: inventory["account_id"],
         validation_cache_path: cache_path)
       pending, freshness_states = archive.select(records.sort_by { |record| record.fetch("id") }, completed_ids.keys) do
@@ -372,15 +424,15 @@ class ExportReconciler
 
     @progress.start("Writing queues and runners")
     validate_state_paths!
-    FileUtils.mkdir_p(STATE_DIR)
-    ReconcileHelpers.atomic_json(File.join(STATE_DIR, "reconciliation.json"), report)
-    ReconcileHelpers.atomic_json(File.join(STATE_DIR, "completed_ids.json"), {
+    FileUtils.mkdir_p(@state_dir)
+    ReconcileHelpers.atomic_json(File.join(@state_dir, "reconciliation.json"), report)
+    ReconcileHelpers.atomic_json(File.join(@state_dir, "completed_ids.json"), {
       "schema" => "adventurefinder-chat-completed-ids/v0.1",
       "generated_at" => report.fetch("generated_at"),
       "project_id" => project_id,
       "ids" => completed_ids.keys.sort
     })
-    ReconcileHelpers.atomic_json(File.join(STATE_DIR, "pending_ids.json"), queue)
+    ReconcileHelpers.atomic_json(File.join(@state_dir, "pending_ids.json"), queue)
     write_console_runner(queue)
     write_inventory_runner(inventory)
 
@@ -394,10 +446,10 @@ class ExportReconciler
   private
 
   # Refuse state symlinks before writing generated queues/checkpoints/runners.
-  # Fixed filenames stay within STATE_DIR; returns nil or raises ReconcileError.
+  # Fixed filenames stay within @state_dir; returns nil or raises ReconcileError.
   def validate_state_paths!
     %w[reconciliation.json completed_ids.json pending_ids.json project_batch_console.js project_inventory_console.js].each do |name|
-      current = File.join(STATE_DIR, name)
+      current = File.join(@state_dir, name)
       loop do
         raise ReconcileError, "state symlink refused" if File.symlink?(current)
         break if current == "/"
@@ -411,7 +463,7 @@ class ExportReconciler
     runner_path = File.expand_path("project_batch_export.js", __dir__)
     raise ReconcileError, "batch runner missing: #{runner_path}" unless File.file?(runner_path)
 
-    output_path = File.join(STATE_DIR, "project_batch_console.js")
+    output_path = File.join(@state_dir, "project_batch_console.js")
     queue_json = JSON.generate(queue)
     content = <<~JAVASCRIPT
       window.__adventureFinderBatchQueue = #{queue_json};
@@ -581,7 +633,7 @@ class ExportReconciler
     previous = inventory["schema"] == "adventurefinder-chat-project-inventory/v0.2" ? inventory : nil
     script = File.read(File.expand_path("project_inventory.js", __dir__), encoding: Encoding::UTF_8)
     content = "window.__chatProjectInventoryPrevious = #{JSON.generate(previous)};\n#{script}"
-    File.binwrite(File.join(STATE_DIR, "project_inventory_console.js"), content)
+    File.binwrite(File.join(@state_dir, "project_inventory_console.js"), content)
   end
 
   def unique_markdown_payloads
@@ -713,21 +765,19 @@ class ExportReconciler
     puts "Queue reasons:    #{pending_reasons.map { |reason, entries| "#{reason}=#{entries.length}" }.join(', ')}"
     puts
     puts "Wrote:"
-    puts "  #{File.join(STATE_DIR, "reconciliation.json")}"
-    puts "  #{File.join(STATE_DIR, "completed_ids.json")}"
-    puts "  #{File.join(STATE_DIR, "pending_ids.json")}"
-    puts "  #{File.join(STATE_DIR, "project_batch_console.js")}"
-    puts "  #{File.join(STATE_DIR, "project_inventory_console.js")}"
+    puts "  #{File.join(@state_dir, "reconciliation.json")}"
+    puts "  #{File.join(@state_dir, "completed_ids.json")}"
+    puts "  #{File.join(@state_dir, "pending_ids.json")}"
+    puts "  #{File.join(@state_dir, "project_batch_console.js")}"
+    puts "  #{File.join(@state_dir, "project_inventory_console.js")}"
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  data_repo = ARGV[0] || DEFAULT_DATA_REPO
-  inventory_path = ARGV[1]
-
   begin
-    ExportReconciler.new(data_repo: data_repo, inventory_path: inventory_path).run
-  rescue ReconcileError, SnapshotArchiveError, Errno::ENOENT, JSON::ParserError => e
+    options, inventory_path = ExportProject.paths(ARGV)
+    ExportReconciler.new(**options, inventory_path: inventory_path).run
+  rescue ReconcileError, SnapshotArchiveError, SystemCallError, JSON::ParserError => e
     warn "RECONCILIATION FAILED: #{e.message}"
     exit 1
   end
