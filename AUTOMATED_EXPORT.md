@@ -425,9 +425,10 @@ ruby reconcile_exports.rb /path/to/archive "/path/to/archive/YYYY-MM-DD - ChatGP
 ```
 
 Use one archive per project. Default commands and `--project adventure-finder`
-keep the original paths. [Monster Finder](#monster-finder) and
-[Finance Automation](#finance-automation) use separate archive and checkpoint
-directories. Keep positional paths for legacy archives only.
+keep the original paths. [Monster Finder](#monster-finder),
+[Finance Automation](#finance-automation), and [GM Prep Help](#gm-prep-help)
+each use their own archive and checkpoint directories. Keep positional paths
+for legacy archives only.
 
 Review `.state/reconciliation.json`. Historical matching uses unique normalized
 titles or creation dates for duplicate titles, and records its evidence separately.
@@ -586,3 +587,50 @@ ChatGPT project. Codex sessions stored only on the local machine have a
    `delete window.__chatProjectBatchLimit` in the tab before running the new
    script. After the final downloads drain, stop the watcher and reconcile
    again. Check archived and pending counts and review freshness separately.
+
+## GM Prep Help
+
+Use the same ChatGPT account as the Adventure Finder archive. Run one
+watcher at a time against Downloads.
+
+1. Open **GM Prep Help** in a fresh Firefox tab and copy the `g-p-…` ID from
+   the address bar. From the tooling checkout, set the ID below and register
+   the archive once.
+
+   ```bash
+   gm_project_id='PASTE_PROJECT_ID_HERE'
+   gm_archive='../export-chats-data/projects/gm-prep-help'
+   printf '%s\n' "$gm_project_id" | grep -Eq '^g-p-[a-f0-9]{32}$' &&
+     mkdir "$gm_archive" &&
+     printf '%s\n' "$gm_project_id" > "$gm_archive/.project-id" &&
+     pbcopy < project_inventory.js
+   ```
+
+2. Run the copied script in the GM Prep Help tab's Firefox Web Console
+   (⌘⌥K). Confirm `exhaustive` coverage and move the downloaded inventory
+   JSON and CSV with that project ID into the new archive. Use
+   `.state/gm-prep-help/project_inventory_console.js` for later scans.
+3. Reconcile the inventory and copy the batch script from the tooling checkout.
+
+   ```bash
+   env -u CHAT_EXPORT_ONLY_LOCAL_DATE ruby reconcile_exports.rb --project gm-prep-help &&
+     pbcopy < .state/gm-prep-help/project_batch_console.js
+   ```
+
+4. In a second terminal, start the watcher from the tooling checkout.
+
+   ```bash
+   CHAT_EXPORT_DOWNLOAD_DIR="$HOME/Downloads" ruby capture_watch.rb --project gm-prep-help
+   ```
+
+   Set `window.__chatProjectBatchLimit = 2` in the Firefox console before
+   pasting and running the batch script. Wait for the browser batch to finish
+   and the watcher to ingest both chats, or all pending chats if fewer
+   than two. Check the archive's `named/` and `versions/` directories.
+5. Stop the watcher with Ctrl-C after downloads drain. Repeat step 3. If IDs
+   are still pending, restart the watcher, run
+   `delete window.__chatProjectBatchLimit` in Firefox, then paste and run the
+   regenerated batch script. After the final downloads drain, stop the watcher
+   and reconcile again. Check that **Capture complete** matches **Known
+   inventory** and that **Pending IDs** and **Unknown/deferred** are both zero.
+   Review freshness separately.

@@ -498,6 +498,11 @@ class SnapshotArchiveTest < Minitest::Test
     assert_project_cli_isolation("finance-automation")
   end
 
+  # Verify GM Prep Help captures only its own project in its archive and checkpoints.
+  def test_gm_prep_help_cli_isolation
+    assert_project_cli_isolation("gm-prep-help")
+  end
+
   # Exercise both CLIs from an isolated fixture with the same chat ID in both
   # archives. Assert that mismatched inputs leave state untouched.
   def assert_project_cli_isolation(slug)

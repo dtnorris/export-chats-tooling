@@ -263,9 +263,10 @@ a locally ordered prefix cannot establish it. Seven-day audits bound recovery
 for visible backdated records during successful daily operation. Pagination
 checks cannot prove an atomic server snapshot or recover records never exposed. This is not a general account-wide exporter. Historical
 AdventureFinder schema names remain for compatibility. Default commands retain
-the original archive and checkpoints. [Monster Finder](AUTOMATED_EXPORT.md#monster-finder)
-and [Finance Automation](AUTOMATED_EXPORT.md#finance-automation) have separate
-archives and checkpoints in the same checkouts.
+the original archive and checkpoints. [Monster Finder](AUTOMATED_EXPORT.md#monster-finder),
+[Finance Automation](AUTOMATED_EXPORT.md#finance-automation), and
+[GM Prep Help](AUTOMATED_EXPORT.md#gm-prep-help) each have their own archive
+and checkpoints in the same checkouts.
 
 Markdown captures supported visible conversation text; images, audio, and other
 non-text content may appear as placeholders rather than original media. The raw
