@@ -179,27 +179,30 @@ end
 
 # Resolve both commands to one archive and one checkpoint directory.
 module ExportProject
+  SCOPED_PROJECTS = %w[monster-finder finance-automation].freeze
+
   module_function
 
   # Return keyword arguments and the optional second positional path.
   # Reject unknown flags, mixed forms and missing or symlinked project markers.
   def paths(args)
-    if args == %w[--project monster-finder]
-      archive = File.join(DEFAULT_DATA_REPO, "projects", "monster-finder")
+    flag, slug = args
+    if flag == "--project" && args.length == 2 && SCOPED_PROJECTS.include?(slug)
+      archive = File.join(DEFAULT_DATA_REPO, "projects", slug)
       marker = File.join(archive, ".project-id")
       unless File.file?(marker) && File.realpath(marker) == marker
-        raise ReconcileError, "missing or unsafe Monster Finder project marker"
+        raise ReconcileError, "missing or unsafe #{slug} project marker"
       end
       project_id = File.binread(marker).chomp
       raise ReconcileError, "invalid project marker" unless /\Ag-p-[a-f0-9]{32}\z/.match?(project_id)
-      return [{ data_repo: archive, state_dir: File.join(STATE_DIR, "monster-finder"),
+      return [{ data_repo: archive, state_dir: File.join(STATE_DIR, slug),
         expected_project: project_id }, nil]
     end
 
     args = [] if args == %w[--project adventure-finder]
     archive = args.first || DEFAULT_DATA_REPO
     if args.length > 2 || args.any? { |arg| arg.start_with?("--") } || File.exist?(File.join(archive, ".project-id"))
-      raise ReconcileError, "use --project monster-finder or --project adventure-finder without positional paths"
+      raise ReconcileError, "use --project with one of adventure-finder, #{SCOPED_PROJECTS.join(", ")}, without positional paths"
     end
     [{ data_repo: archive }, args[1]]
   end

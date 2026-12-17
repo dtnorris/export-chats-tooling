@@ -488,15 +488,25 @@ class SnapshotArchiveTest < Minitest::Test
     values
   end
 
-  # Run both CLI entry points against sibling fixture archives with a shared
-  # conversation ID. Wrong inventories and queues must fail before state writes.
+  # Verify Monster Finder uses its existing archive and checkpoint paths.
   def test_monster_finder_cli_isolation
+    assert_project_cli_isolation("monster-finder")
+  end
+
+  # Verify Finance Automation uses a separate archive and checkpoint directory.
+  def test_finance_automation_cli_isolation
+    assert_project_cli_isolation("finance-automation")
+  end
+
+  # Exercise both CLIs from an isolated fixture with the same chat ID in both
+  # archives. Assert that mismatched inputs leave state untouched.
+  def assert_project_cli_isolation(slug)
     tooling = File.join(@root, "tooling")
     data = File.join(@root, "export-chats-data")
-    monster = File.join(data, "projects/monster-finder")
+    archive = File.join(data, "projects", slug)
     state = File.join(tooling, ".state")
-    scoped = File.join(state, "monster-finder")
-    FileUtils.mkdir_p([tooling, monster])
+    scoped = File.join(state, slug)
+    FileUtils.mkdir_p([tooling, archive])
     Dir.glob(File.expand_path("../*.{rb,js}", __dir__)).each { |source| FileUtils.cp(source, tooling) }
     env = { "CHAT_EXPORT_DOWNLOAD_DIR" => @downloads, "CHAT_EXPORT_ONLY_LOCAL_DATE" => nil }
     cli = lambda do |script, *args, success: true|
@@ -505,7 +515,7 @@ class SnapshotArchiveTest < Minitest::Test
     end
     reconcile = "reconcile_exports.rb"
     watch = "capture_watch.rb"
-    project = %w[--project monster-finder]
+    project = ["--project", slug]
     listing = "Synthetic Project Inventory.json"
     File.binwrite(File.join(data, listing), JSON.generate(inventory))
     cli.call(reconcile)
@@ -518,13 +528,13 @@ class SnapshotArchiveTest < Minitest::Test
     original = Dir.glob(File.join(state, "*")).to_h { |path| [path, File.binread(path)] }
     binding = File.binread(File.join(data, "versions/binding.json"))
 
-    path = File.join(monster, listing)
+    path = File.join(archive, listing)
     File.binwrite(path, JSON.generate(inventory))
     cli.call(reconcile, *project, success: false)
     id = "g-p-" + "a" * 32
-    File.binwrite(File.join(monster, ".project-id"), id + "\n")
+    File.binwrite(File.join(archive, ".project-id"), id + "\n")
     cli.call(reconcile, *project, success: false)
-    cli.call(reconcile, monster, success: false)
+    cli.call(reconcile, archive, success: false)
     cli.call(reconcile, "--project", "../other", success: false)
     cli.call(watch, *project, data, "--once", success: false)
     refute File.exist?(scoped)
@@ -547,10 +557,18 @@ class SnapshotArchiveTest < Minitest::Test
     cli.call(watch, *project, "--once", success: false)
     refute File.exist?(File.join(scoped, "capture_status.json"))
     File.binwrite(queue_path, JSON.generate(queue))
-    File.binwrite(download, JSON.generate(package(queue)))
+    wrong_package = JSON.generate(package(root_queue))
+    File.binwrite(download, wrong_package)
+    cli.call(watch, *project, "--once")
+    assert_equal wrong_package, File.binread(download)
+    refute File.exist?(File.join(archive, "versions/old-chat/current.json"))
+
+    captured = browser(queue, [raw])
+    assert_nil captured["error"]
+    File.binwrite(download, captured.fetch("downloads").fetch(0).fetch("text"))
     cli.call(watch, *project, "--once")
     refute File.exist?(download)
-    assert_equal id, read_json(File.join(monster, "versions/binding.json"))["project_id"]
+    assert_equal id, read_json(File.join(archive, "versions/binding.json"))["project_id"]
     cli.call(reconcile, *project)
     assert_empty read_json(queue_path)["pending"]
     original.each { |file, bytes| assert_equal bytes, File.binread(file), file }

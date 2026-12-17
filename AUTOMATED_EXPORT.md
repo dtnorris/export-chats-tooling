@@ -425,8 +425,9 @@ ruby reconcile_exports.rb /path/to/archive "/path/to/archive/YYYY-MM-DD - ChatGP
 ```
 
 Use one archive per project. Default commands and `--project adventure-finder`
-keep the original paths. See [Monster Finder](#monster-finder) for its separate
-archive and checkpoints. Keep positional paths for legacy archives only.
+keep the original paths. [Monster Finder](#monster-finder) and
+[Finance Automation](#finance-automation) use separate archive and checkpoint
+directories. Keep positional paths for legacy archives only.
 
 Review `.state/reconciliation.json`. Historical matching uses unique normalized
 titles or creation dates for duplicate titles, and records its evidence separately.
@@ -556,3 +557,32 @@ Run one watcher at a time when sharing Downloads.
    for the two-chat smoke test before a full batch.
 4. After downloads drain, stop the watcher and repeat step 2. Check completion
    and freshness separately. Restart the watcher for each new queue.
+
+## Finance Automation
+
+The browser workflow saves conversations visible in the Finance Automation
+ChatGPT project. Codex sessions stored only on the local machine have a
+[separate import workflow](README.md#import-local-codex-agent-sessions).
+
+1. In a fresh Firefox tab, open **Finance Automation** and copy the
+   `g-p-…` ID from the address bar. Create
+   `../export-chats-data/projects/finance-automation/` and save that ID as
+   the only line in its private `.project-id` file. The project must use the
+   same ChatGPT account as the existing Adventure Finder archive.
+2. From the tooling checkout, copy the plain inventory script with
+   `pbcopy < project_inventory.js` and run it in that tab's developer console.
+   Confirm `exhaustive` coverage and move the downloaded inventory JSON and CSV into
+   the Finance Automation archive directory. Use
+   `.state/finance-automation/project_inventory_console.js` for later scans.
+3. Run `env -u CHAT_EXPORT_ONLY_LOCAL_DATE ruby reconcile_exports.rb --project finance-automation`.
+   Confirm the selected inventory and compare known and pending counts.
+4. Run `ruby capture_watch.rb --project finance-automation` in a second
+   terminal. Use one watcher at a time for shared Downloads. Set
+   `window.__chatProjectBatchLimit = 2` in the same project tab, then run the
+   script copied with `pbcopy < .state/finance-automation/project_batch_console.js`.
+   Check watcher ingestion and the archive's `versions/` and `named/` outputs.
+5. After the smoke-test downloads have drained, stop the watcher, rerun step
+   3, restart the watcher and copy the regenerated batch script. Run
+   `delete window.__chatProjectBatchLimit` in the tab before running the new
+   script. After the final downloads drain, stop the watcher and reconcile
+   again. Check archived and pending counts and review freshness separately.
