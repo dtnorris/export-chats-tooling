@@ -498,6 +498,11 @@ class SnapshotArchiveTest < Minitest::Test
     assert_project_cli_isolation("finance-automation")
   end
 
+  # Verify Personal Software captures only its own project in its archive and checkpoints.
+  def test_personal_software_cli_isolation
+    assert_project_cli_isolation("personal-software")
+  end
+
   # Verify GM Prep Help captures only its own project in its archive and checkpoints.
   def test_gm_prep_help_cli_isolation
     assert_project_cli_isolation("gm-prep-help")

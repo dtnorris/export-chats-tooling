@@ -179,7 +179,7 @@ end
 
 # Resolve both commands to one archive and one checkpoint directory.
 module ExportProject
-  SCOPED_PROJECTS = %w[monster-finder finance-automation gm-prep-help].freeze
+  SCOPED_PROJECTS = %w[monster-finder finance-automation gm-prep-help personal-software].freeze
 
   module_function
 

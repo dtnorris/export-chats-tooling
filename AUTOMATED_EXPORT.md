@@ -426,9 +426,9 @@ ruby reconcile_exports.rb /path/to/archive "/path/to/archive/YYYY-MM-DD - ChatGP
 
 Use one archive per project. Default commands and `--project adventure-finder`
 keep the original paths. [Monster Finder](#monster-finder),
-[Finance Automation](#finance-automation), and [GM Prep Help](#gm-prep-help)
-each use their own archive and checkpoint directories. Keep positional paths
-for legacy archives only.
+[Finance Automation](#finance-automation), [GM Prep Help](#gm-prep-help),
+and [Personal Software](#personal-software) each use their own archive and
+checkpoint directories. Keep positional paths for legacy archives only.
 
 Review `.state/reconciliation.json`. Historical matching uses unique normalized
 titles or creation dates for duplicate titles, and records its evidence separately.
@@ -628,6 +628,43 @@ watcher at a time against Downloads.
    and the watcher to ingest both chats, or all pending chats if fewer
    than two. Check the archive's `named/` and `versions/` directories.
 5. Stop the watcher with Ctrl-C after downloads drain. Repeat step 3. If IDs
+   are still pending, restart the watcher, run
+   `delete window.__chatProjectBatchLimit` in Firefox, then paste and run the
+   regenerated batch script. After the final downloads drain, stop the watcher
+   and reconcile again. Check that **Capture complete** matches **Known
+   inventory** and that **Pending IDs** and **Unknown/deferred** are both zero.
+   Review freshness separately.
+
+## Personal Software
+
+Use the same ChatGPT account as the Adventure Finder archive. The ECD patch
+registers `projects/personal-software/.project-id`; run one watcher at a time
+against Downloads.
+
+1. Open **Personal Software** in a fresh Firefox tab. From the tooling checkout,
+   copy the plain inventory script with `pbcopy < project_inventory.js`, then
+   run it in the tab's Firefox Web Console (⌘⌥K). Confirm `exhaustive` coverage
+   and move the downloaded inventory JSON and CSV with that project ID into
+   `../export-chats-data/projects/personal-software/`. Use
+   `.state/personal-software/project_inventory_console.js` for later scans.
+2. Reconcile the inventory and copy the batch script from the tooling checkout.
+
+   ```bash
+   env -u CHAT_EXPORT_ONLY_LOCAL_DATE ruby reconcile_exports.rb --project personal-software &&
+     pbcopy < .state/personal-software/project_batch_console.js
+   ```
+
+3. In a second terminal, start the watcher from the tooling checkout.
+
+   ```bash
+   CHAT_EXPORT_DOWNLOAD_DIR="$HOME/Downloads" ruby capture_watch.rb --project personal-software
+   ```
+
+   Set `window.__chatProjectBatchLimit = 2` in the Firefox console before
+   pasting and running the batch script. Wait for the browser batch to finish
+   and the watcher to ingest both chats, or all pending chats if fewer
+   than two. Check the archive's `named/` and `versions/` directories.
+4. Stop the watcher with Ctrl-C after downloads drain. Repeat step 2. If IDs
    are still pending, restart the watcher, run
    `delete window.__chatProjectBatchLimit` in Firefox, then paste and run the
    regenerated batch script. After the final downloads drain, stop the watcher
