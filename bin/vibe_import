@@ -1,0 +1,73 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'optparse'
+require 'fileutils'
+require 'json'
+require 'time'
+
+require_relative '../lib/export_chats/vibe_import'
+
+options = { source: nil, target: nil, dry_run: false }
+
+parser = OptionParser.new do |opts|
+  opts.banner = 'Usage: bin/vibe_import --source <export-dir> --target <ecd-root> [--dry-run]'
+
+  opts.on('--source DIR', 'Path to the Vibe chat export directory') do |value|
+    options[:source] = value
+  end
+
+  opts.on('--target DIR', 'Path to the ECD repository root') do |value|
+    options[:target] = value
+  end
+
+  opts.on('--dry-run', 'Print the planned destination files without writing anything') do
+    options[:dry_run] = true
+  end
+end
+
+parser.parse!
+
+missing = []
+missing << '--source' if options[:source].nil?
+missing << '--target' if options[:target].nil?
+unless missing.empty?
+  warn "Missing required options: #{missing.join(', ')}"
+  warn parser.banner
+  exit 1
+end
+
+begin
+  importer = ExportChats::VibeImport.new(
+    source: options[:source],
+    target: options[:target],
+    dry_run: options[:dry_run]
+  )
+  result = importer.run
+
+  if options[:dry_run]
+    result[:plans].each do |plan|
+      puts "Would write #{plan[:raw_path]}"
+      puts "Would write #{plan[:markdown_path]}"
+      plan[:attachment_paths].each do |path|
+        puts "Would write #{path}"
+      end
+    end
+  end
+
+  puts "Imported: #{result[:imported]}"
+  puts "Skipped: #{result[:skipped]}"
+  puts "Failed: #{result[:failed]}"
+  puts "Attachments copied: #{result[:attachments_copied]}"
+
+  if result[:errors]
+    result[:errors].each do |error|
+      warn "#{error[:file]}: #{error[:error]}"
+    end
+  end
+
+  exit(result[:failed].positive? ? 1 : 0)
+rescue StandardError => e
+  warn "vibe_import failed: #{e.message}"
+  exit 1
+end
