@@ -120,7 +120,36 @@ RSpec.describe ExportChats::VibeImport do
       result = importer.run
 
       expect(result[:imported]).to eq(0)
+      expect(result[:updated]).to eq(0)
       expect(result[:skipped]).to eq(1)
+    end
+
+    it 'updates an existing chat when the source gains a message' do
+      initial_messages = [
+        message(role: 'user', content: 'Hello', created_at: created_at)
+      ]
+      create_chat(source, chat_id, initial_messages)
+
+      importer = described_class.new(source: source, target: target)
+      importer.run
+
+      updated_messages = [
+        message(role: 'user', content: 'Hello', created_at: created_at),
+        message(role: 'assistant', content: 'Hi there', created_at: created_at)
+      ]
+      create_chat(source, chat_id, updated_messages)
+
+      result = importer.run
+
+      expect(result[:imported]).to eq(0)
+      expect(result[:updated]).to eq(1)
+      expect(result[:skipped]).to eq(0)
+
+      raw_path = File.join(target, 'vibe', 'raw', "#{chat_id}.json")
+      expect(File.read(raw_path)).to include('Hi there')
+
+      markdown_path = File.join(target, 'vibe', 'named', '2026-12-19 - Hello [193ee842].md')
+      expect(File.read(markdown_path)).to include('Hi there')
     end
 
     it 'fails closed when an attachment is missing' do

@@ -1,15 +1,20 @@
 # frozen_string_literal: true
 
+require 'digest'
 require 'fileutils'
 require 'json'
 require 'time'
 
 module ExportChats
-  # Imports a Vibe chat export directory into an ECD repository.
+  # Imports or updates Vibe chats in an ECD repository.
   #
   # The importer reads each chat-*.json file, renders readable Markdown in the
   # existing ECD style, copies the raw JSON byte-for-byte, and copies any
   # referenced attachments into vibe/files/<chat-id>/.
+  #
+  # A chat is skipped only when the raw JSON, rendered Markdown, and every
+  # attachment already match the source export. Otherwise the chat is updated
+  # in place so later exports with more messages are reflected in the archive.
   #
   # Attributes:
   # source - Path to the Vibe chat export directory.
@@ -35,17 +40,17 @@ module ExportChats
       chat_files = Dir.glob(File.join(@source, 'chat-*.json')).sort
       raise ArgumentError, "No chat-*.json files found in #{@source}" if chat_files.empty?
 
-      result = { imported: 0, skipped: 0, failed: 0, attachments_copied: 0, plans: [], errors: [] }
+      result = { imported: 0, updated: 0, skipped: 0, failed: 0, attachments_copied: 0, plans: [], errors: [] }
 
       chat_files.each do |chat_file|
         begin
           plan = build_plan(chat_file)
           if @dry_run
             result[:plans] << plan
-            result[:imported] += 1
+            result[plan[:update] ? :updated : :imported] += 1
           else
             write_chat(plan)
-            result[:imported] += 1
+            result[plan[:update] ? :updated : :imported] += 1
             result[:attachments_copied] += plan[:attachment_paths].size
           end
         rescue AlreadyPresentError
@@ -86,12 +91,26 @@ module ExportChats
         File.join(@target, 'vibe', 'files', chat_id, name)
       end
 
-      raise AlreadyPresentError, "Raw file already exists: #{raw_path}" if File.exist?(raw_path)
-      raise ConflictError, "Markdown exists without raw file: #{markdown_path}" if File.exist?(markdown_path)
+      raw_exists = File.exist?(raw_path)
+      markdown_exists = File.exist?(markdown_path)
+      markdown_content = render_markdown(messages)
+      raw_up_to_date = raw_exists && File.binread(raw_path) == File.binread(chat_file)
+      markdown_up_to_date = markdown_exists && File.read(markdown_path) == markdown_content
+      attachments_up_to_date = attachments_match_sources?(attachment_sources, attachment_paths)
 
-      existing_attachments = attachment_paths.select { |path| File.exist?(path) }
-      unless existing_attachments.empty?
-        raise ConflictError, "Attachment already exists: #{existing_attachments.join(', ')}"
+      if raw_up_to_date && markdown_up_to_date && attachments_up_to_date
+        raise AlreadyPresentError, "Chat already up to date: #{raw_path}"
+      end
+
+      raise ConflictError, "Markdown exists without raw file: #{markdown_path}" if !raw_exists && markdown_exists
+
+      update = raw_exists
+
+      unless update
+        existing_attachments = attachment_paths.select { |path| File.exist?(path) }
+        unless existing_attachments.empty?
+          raise ConflictError, "Attachment already exists: #{existing_attachments.join(', ')}"
+        end
       end
 
       {
@@ -99,9 +118,10 @@ module ExportChats
         chat_file: chat_file,
         raw_path: raw_path,
         markdown_path: markdown_path,
-        markdown_content: render_markdown(messages),
+        markdown_content: markdown_content,
         attachment_sources: attachment_sources,
-        attachment_paths: attachment_paths
+        attachment_paths: attachment_paths,
+        update: update
       }
     end
 
@@ -113,7 +133,6 @@ module ExportChats
       ].flatten.uniq
 
       created_dirs = []
-      written_files = []
 
       begin
         dirs.each do |dir|
@@ -123,23 +142,44 @@ module ExportChats
           created_dirs << dir
         end
 
-        FileUtils.cp(plan[:chat_file], plan[:raw_path])
-        written_files << plan[:raw_path]
-
-        File.write(plan[:markdown_path], plan[:markdown_content])
-        written_files << plan[:markdown_path]
+        atomic_copy(plan[:chat_file], plan[:raw_path])
+        atomic_write(plan[:markdown_path], plan[:markdown_content])
 
         plan[:attachment_paths].each_with_index do |destination, index|
-          FileUtils.cp(plan[:attachment_sources][index], destination)
-          written_files << destination
+          atomic_copy(plan[:attachment_sources][index], destination)
         end
       rescue StandardError
-        written_files.each { |path| File.delete(path) if File.exist?(path) }
         created_dirs.reverse_each do |dir|
           Dir.rmdir(dir) if Dir.exist?(dir) && Dir.empty?(dir)
         end
         raise
       end
+    end
+
+    def attachments_match_sources?(attachment_sources, attachment_paths)
+      attachment_paths.each_with_index.all? do |destination, index|
+        next false unless File.exist?(destination)
+
+        Digest::SHA256.file(destination).hexdigest == Digest::SHA256.file(attachment_sources[index]).hexdigest
+      end
+    end
+
+    def atomic_copy(source, destination)
+      temp_path = "#{destination}.tmp-#{Process.pid}-#{object_id}"
+      FileUtils.cp(source, temp_path)
+      File.rename(temp_path, destination)
+    rescue StandardError
+      File.delete(temp_path) if File.exist?(temp_path)
+      raise
+    end
+
+    def atomic_write(destination, content)
+      temp_path = "#{destination}.tmp-#{Process.pid}-#{object_id}"
+      File.write(temp_path, content)
+      File.rename(temp_path, destination)
+    rescue StandardError
+      File.delete(temp_path) if File.exist?(temp_path)
+      raise
     end
 
     def derive_date(messages)
