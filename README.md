@@ -405,3 +405,15 @@ cd ~/code/export-chats-tooling && ruby import_codex_sessions.rb \
   --source "$HOME/.codex/sessions" \
   --data-repo "$HOME/code/export-chats-data" \
   --settled-only --dry-run
+
+## Shorthand Vibe Command
+```
+ruby bin/vibe_import \
+  --source "/path/to/fresh-vibe-export" \
+  --target /Users/davidnorris/code/export-chats-data \
+  --dry-run
+
+ruby bin/vibe_import \
+  --source "/path/to/fresh-vibe-export" \
+  --target /Users/davidnorris/code/export-chats-data
+```
