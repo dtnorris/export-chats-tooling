@@ -1,0 +1,98 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "optparse"
+
+require_relative "../project_registry"
+require_relative "../capture_watch"
+
+usage = <<~USAGE
+  Usage:
+    ruby bin/chat_projects validate [--registry PATH]
+    ruby bin/chat_projects prepare [--registry PATH]
+    ruby bin/chat_projects reconcile [--registry PATH] SLUG [SLUG ...]
+    ruby bin/chat_projects watch [--registry PATH] [--once] SLUG
+
+  The default registry is .state/project-registry.json. Preparation creates only
+  missing generation archives and markers in the sibling export-chats-data repo.
+  Reconciliation preflights every selected slug before starting the first project.
+  Watch accepts exactly one slug; run only one watcher against shared Downloads.
+USAGE
+
+command = ARGV.shift
+if command.nil? || %w[help --help -h].include?(command)
+  puts usage
+  exit(command.nil? ? 1 : 0)
+end
+
+options = {
+  registry: ENV.fetch("CHAT_EXPORT_PROJECT_REGISTRY", File.join(STATE_DIR, "project-registry.json")),
+  once: false
+}
+
+parser = OptionParser.new do |opts|
+  opts.banner = usage
+  opts.on("--registry PATH", "Private project registry JSON") do |value|
+    options[:registry] = value
+  end
+  opts.on("--once", "Scan Downloads twice for one watcher test") do
+    options[:once] = true
+  end
+end
+
+begin
+  parser.parse!(ARGV)
+  registry = ProjectRegistry.new(path: options.fetch(:registry))
+
+  case command
+  when "validate"
+    raise ProjectRegistryError, "validate accepts no positional slugs" unless ARGV.empty?
+    raise ProjectRegistryError, "--once is only valid for watch" if options[:once]
+
+    registry.validate!
+    registry.entries.each do |entry|
+      puts "#{registry.status(entry)}\t#{entry.fetch("slug")}\t#{entry.fetch("name")}"
+      puts "  project_id: #{entry.fetch("project_id")}"
+      puts "  archive: #{registry.archive_path(entry)}"
+      puts "  state: #{registry.state_path(entry)}"
+    end
+  when "prepare"
+    raise ProjectRegistryError, "prepare accepts no positional slugs" unless ARGV.empty?
+    raise ProjectRegistryError, "--once is only valid for watch" if options[:once]
+
+    registry.prepare!
+    registry.entries.each do |entry|
+      puts "Prepared #{entry.fetch("slug")}: #{registry.archive_path(entry)}"
+      puts "  marker: #{registry.marker_path(entry)}"
+    end
+  when "reconcile"
+    raise ProjectRegistryError, "--once is only valid for watch" if options[:once]
+
+    entries = registry.select(ARGV)
+    prepared = entries.map { |entry| [entry, registry.options(entry)] }
+    prepared.each do |entry, project_options|
+      puts "\n=== Reconciling #{entry.fetch("name")} (#{entry.fetch("slug")}) ==="
+      reconciler = ExportReconciler.new(**project_options)
+      reconciler.run
+      puts "Inventory: #{reconciler.inventory_path}"
+      puts "Batch script: #{File.join(project_options.fetch(:state_dir), "project_batch_console.js")}"
+      puts "Next inventory script: #{File.join(project_options.fetch(:state_dir), "project_inventory_console.js")}"
+    end
+  when "watch"
+    raise ProjectRegistryError, "watch requires exactly one project slug" unless ARGV.length == 1
+
+    entry = registry.find(ARGV.first)
+    project_options = registry.options(entry)
+    CaptureWatch.new(
+      **project_options,
+      download_dir: DEFAULT_DOWNLOAD_DIR,
+      once: options.fetch(:once)
+    ).run
+  else
+    warn usage
+    exit 1
+  end
+rescue StandardError => e
+  warn "CHAT PROJECTS FAILED: #{e.class}: #{e.message}"
+  exit 1
+end

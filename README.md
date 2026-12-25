@@ -284,12 +284,14 @@ personal data archive.
 See the daily workflow below for routine incremental exports, or
 [AUTOMATED_EXPORT.md](AUTOMATED_EXPORT.md) for setup, the initial
 two-conversation smoke test, browser-console execution, and interruption
-recovery.
+recovery. For generation-aware exports across a chosen set of projects, see
+[MULTI_PROJECT_EXPORT.md](MULTI_PROJECT_EXPORT.md).
 
 Offline inventory regression tests use Node.js 18 or later:
 
 ```bash
 node --test test/project_inventory.test.js
+ruby -I. test/project_registry_test.rb
 ruby -I. test/reconcile_exports_test.rb
 ruby -I. test/snapshot_archive_test.rb
 ruby -I. test/capture_watch_test.rb
