@@ -408,6 +408,20 @@ cd ~/code/export-chats-tooling && ruby import_codex_sessions.rb \
   --data-repo "$HOME/code/export-chats-data" \
   --settled-only --dry-run
 
+### Prompt for a Vibe session walkthrough ChatGPT Capture
+```
+Act as my step-by-step operator for a multi-project ChatGPT account data capture on my Mac mini.
+
+Tooling: /Users/davidnorriseng/code/export-chats-tooling
+Archive: /Users/davidnorriseng/code/export-chats-data
+
+First inspect the current tooling, archive, and any existing project registry. Then guide me project by project through browser inventory, collision-free JSON/CSV saves, reconciliation, generated capture batches, and final count/freshness validation.
+
+Give me exact copy/paste zsh or Ruby commands and wait for my output between steps. Use one browser batch and one Downloads watcher at a time. Keep Git read-only: no commits, pushes, branches, tags, or history edits. Only write capture outputs when I approve.
+
+Do not claim success without evidence, especially for headless or close-lid capture. Flag uncertainty, failed preconditions, and incomplete coverage. Start with read-only inspection and the first safe command.
+```
+
 ## Shorthand Vibe Command
 ```
 ruby bin/vibe_import \
