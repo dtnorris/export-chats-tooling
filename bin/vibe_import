@@ -8,10 +8,10 @@ require 'time'
 
 require_relative '../lib/export_chats/vibe_import'
 
-options = { source: nil, target: nil, dry_run: false }
+options = { source: nil, target: nil, dry_run: false, expected_empty: nil, list_empty: false }
 
 parser = OptionParser.new do |opts|
-  opts.banner = 'Usage: bin/vibe_import --source <export-dir> --target <ecd-root> [--dry-run]'
+  opts.banner = 'Usage: bin/vibe_import --source <export-dir> --target <ecd-root> [--dry-run] [--expected-empty FILE] [--list-empty]'
 
   opts.on('--source DIR', 'Path to the Vibe chat export directory') do |value|
     options[:source] = value
@@ -24,24 +24,44 @@ parser = OptionParser.new do |opts|
   opts.on('--dry-run', 'Print the planned destination files without writing anything') do
     options[:dry_run] = true
   end
+
+  opts.on('--expected-empty FILE', 'Chat IDs whose empty export tombstones are expected (one ID per line, # comments)') do |value|
+    options[:expected_empty] = value
+  end
+
+  opts.on('--list-empty', 'List chat IDs of empty tombstones in the export and exit') do
+    options[:list_empty] = true
+  end
 end
 
 parser.parse!
 
 missing = []
 missing << '--source' if options[:source].nil?
-missing << '--target' if options[:target].nil?
+missing << '--target' if options[:target].nil? && !options[:list_empty]
 unless missing.empty?
   warn "Missing required options: #{missing.join(', ')}"
   warn parser.banner
   exit 1
 end
 
+if options[:list_empty]
+  ExportChats::VibeImport.empty_chat_ids(options[:source]).each { |chat_id| puts chat_id }
+  exit 0
+end
+
+expected_empty = if options[:expected_empty]
+                   ExportChats::VibeImport.load_expected_empty(options[:expected_empty])
+                 else
+                   []
+                 end
+
 begin
   importer = ExportChats::VibeImport.new(
     source: options[:source],
     target: options[:target],
-    dry_run: options[:dry_run]
+    dry_run: options[:dry_run],
+    expected_empty: expected_empty
   )
   result = importer.run
 
@@ -58,6 +78,10 @@ begin
   puts "Imported: #{result[:imported]}"
   puts "Updated: #{result[:updated]}"
   puts "Skipped: #{result[:skipped]}"
+  puts "Expected-empty ignored: #{result[:ignored_empty]}"
+  result[:ignored_empty_ids].each do |chat_id|
+    puts "  #{chat_id}"
+  end
   puts "Failed: #{result[:failed]}"
   puts "Attachments copied: #{result[:attachments_copied]}"
 

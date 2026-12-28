@@ -422,6 +422,40 @@ Give me exact copy/paste zsh or Ruby commands and wait for my output between ste
 Do not claim success without evidence, especially for headless or close-lid capture. Flag uncertainty, failed preconditions, and incomplete coverage. Start with read-only inspection and the first safe command.
 ```
 
+## Expected-Empty Chats (Deleted Chat Tombstones)
+
+Vibe account exports include an empty `chat-<id>.json` tombstone for every
+chat deleted in the Vibe app. These fail every import with
+`Chat file is empty`. Review the tombstones in an export:
+
+```
+ruby bin/vibe_import --source /path/to/fresh-vibe-export --list-empty
+```
+
+Curate an allowlist of chat IDs confirmed as intentionally deleted (one ID
+per line, blank lines and `#` comments ignored), for example
+`/Users/davidnorris/code/export-chats-data/.state/vibe_expected_empty.txt`:
+
+```
+# Deleted 2026-12-27 to keep exports light; archived in the ECD beforehand.
+1082320f-8e8f-46a0-83f9-8842501cfc72
+9aa94643-b0b5-47cd-9cf9-0132462b1a0f
+```
+
+Then pass the allowlist on import:
+
+```
+ruby bin/vibe_import \
+  --source "/path/to/fresh-vibe-export" \
+  --target /Users/davidnorris/code/export-chats-data \
+  --expected-empty /Users/davidnorris/code/export-chats-data/.state/vibe_expected_empty.txt \
+  --dry-run
+```
+
+Listed tombstones are counted as `Expected-empty ignored` and do not fail
+the run. An empty chat that is not on the list still fails loudly with the
+original error, so new or unknown empties are never silently dropped.
+
 ## Shorthand Vibe Command
 ```
 ruby bin/vibe_import \

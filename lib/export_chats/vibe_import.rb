@@ -16,31 +16,85 @@ module ExportChats
   # attachment already match the source export. Otherwise the chat is updated
   # in place so later exports with more messages are reflected in the archive.
   #
+  # Vibe exports deleted chats as empty chat-*.json tombstones. Chat IDs
+  # passed via expected_empty are counted as ignored instead of failed when
+  # their export file is empty; empty chats that are not listed still fail.
+  #
   # Attributes:
   # source - Path to the Vibe chat export directory.
   # target - Path to the ECD repository root.
   # dry_run - When true, plan the import without writing any files.
+  # expected_empty - Chat IDs whose empty export tombstones are expected.
   class VibeImport
     class AlreadyPresentError < StandardError; end
     class ConflictError < StandardError; end
     class MissingAttachmentError < StandardError; end
 
-    attr_reader :source, :target, :dry_run
+    # Raised when a chat-*.json file contains no messages. Vibe emits these
+    # tombstones for chats deleted in the app.
+    class EmptyChatError < StandardError
+      attr_reader :chat_id
 
-    def initialize(source:, target:, dry_run: false)
+      def initialize(chat_file)
+        @chat_id = File.basename(chat_file, '.json').sub(/\Achat-/, '')
+        super("Chat file is empty: #{chat_file}")
+      end
+    end
+
+    attr_reader :source, :target, :dry_run, :expected_empty
+
+    def initialize(source:, target:, dry_run: false, expected_empty: [])
       @source = source
       @target = target
       @dry_run = dry_run
+      @expected_empty = Array(expected_empty).map(&:to_s)
 
       raise ArgumentError, "Source directory not found: #{@source}" unless Dir.exist?(@source)
       raise ArgumentError, "Target directory not found: #{@target}" unless Dir.exist?(@target)
+    end
+
+    # Lists the chat IDs of empty chat-*.json tombstones in a Vibe export,
+    # sorted by file name. Unparsable files are skipped; they still fail
+    # loudly during import.
+    def self.empty_chat_ids(source)
+      raise ArgumentError, "Source directory not found: #{source}" unless Dir.exist?(source)
+
+      Dir.glob(File.join(source, 'chat-*.json')).sort.map do |chat_file|
+        begin
+          chat_id = File.basename(chat_file, '.json').sub(/\Achat-/, '')
+          JSON.parse(File.read(chat_file)).empty? ? chat_id : nil
+        rescue JSON::ParserError
+          nil
+        end
+      end.compact
+    end
+
+    # Reads an expected-empty allowlist: one chat ID per line. Blank lines and
+    # lines starting with '#' are ignored. Fails closed when the file is
+    # missing so a typo cannot silently disable the allowlist.
+    def self.load_expected_empty(path)
+      raise ArgumentError, "Expected-empty file not found: #{path}" unless File.file?(path)
+
+      File.readlines(path).map(&:strip).reject do |line|
+        line.empty? || line.start_with?('#')
+      end
     end
 
     def run
       chat_files = Dir.glob(File.join(@source, 'chat-*.json')).sort
       raise ArgumentError, "No chat-*.json files found in #{@source}" if chat_files.empty?
 
-      result = { imported: 0, updated: 0, skipped: 0, failed: 0, attachments_copied: 0, plans: [], errors: [] }
+      result = {
+        imported: 0,
+        updated: 0,
+        skipped: 0,
+        failed: 0,
+        ignored_empty: 0,
+        ignored_empty_ids: [],
+        attachments_copied: 0,
+        plans: [],
+        errors: []
+      }
 
       chat_files.each do |chat_file|
         begin
@@ -55,6 +109,14 @@ module ExportChats
           end
         rescue AlreadyPresentError
           result[:skipped] += 1
+        rescue EmptyChatError => e
+          if expected_empty?(e.chat_id)
+            result[:ignored_empty] += 1
+            result[:ignored_empty_ids] << e.chat_id
+          else
+            result[:failed] += 1
+            result[:errors] << { file: File.basename(chat_file), error: e.message }
+          end
         rescue StandardError => e
           result[:failed] += 1
           result[:errors] << { file: File.basename(chat_file), error: e.message }
@@ -66,9 +128,13 @@ module ExportChats
 
     private
 
+    def expected_empty?(chat_id)
+      @expected_empty.include?(chat_id)
+    end
+
     def build_plan(chat_file)
       messages = JSON.parse(File.read(chat_file))
-      raise ArgumentError, "Chat file is empty: #{chat_file}" if messages.empty?
+      raise EmptyChatError.new(chat_file) if messages.empty?
 
       chat_id = messages.first['chatId'].to_s
       raise ArgumentError, "Missing chatId in #{chat_file}" if chat_id.empty?

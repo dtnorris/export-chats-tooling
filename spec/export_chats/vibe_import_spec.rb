@@ -169,4 +169,58 @@ RSpec.describe ExportChats::VibeImport do
       expect(Dir.exist?(File.join(target, 'vibe'))).to be false
     end
   end
+
+  describe '.empty_chat_ids' do
+    it 'lists empty tombstone chat IDs' do
+      tombstone_id = SecureRandom.uuid
+      messages = [
+        message(role: 'user', content: 'Hello', created_at: created_at)
+      ]
+      create_chat(source, chat_id, messages)
+      File.write(File.join(source, "chat-#{tombstone_id}.json"), '[]')
+
+      expect(described_class.empty_chat_ids(source)).to eq([tombstone_id])
+    end
+
+    it 'fails closed when the source directory is missing' do
+      expect { described_class.empty_chat_ids(File.join(source, 'nonexistent')) }
+        .to raise_error(ArgumentError, /Source directory not found/)
+    end
+  end
+
+  describe '.load_expected_empty' do
+    it 'reads chat IDs skipping comments and blank lines' do
+      path = File.join(source, 'expected_empty.txt')
+      File.write(path, "# deleted 2026-12-27\n\n#{chat_id}\n")
+
+      expect(described_class.load_expected_empty(path)).to eq([chat_id])
+    end
+
+    it 'fails closed on a missing file' do
+      expect { described_class.load_expected_empty(File.join(source, 'missing.txt')) }
+        .to raise_error(ArgumentError, /Expected-empty file not found/)
+    end
+  end
+
+  describe '#run with expected_empty' do
+    it 'ignores tombstones listed as expected empty' do
+      File.write(File.join(source, "chat-#{chat_id}.json"), '[]')
+
+      result = described_class.new(source: source, target: target, expected_empty: [chat_id]).run
+
+      expect(result[:ignored_empty]).to eq(1)
+      expect(result[:ignored_empty_ids]).to eq([chat_id])
+      expect(result[:failed]).to eq(0)
+    end
+
+    it 'still fails on an unexpected empty chat' do
+      File.write(File.join(source, "chat-#{chat_id}.json"), '[]')
+
+      result = described_class.new(source: source, target: target).run
+
+      expect(result[:ignored_empty]).to eq(0)
+      expect(result[:failed]).to eq(1)
+      expect(result[:errors].first[:error]).to include('Chat file is empty')
+    end
+  end
 end
