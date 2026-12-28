@@ -461,9 +461,11 @@ original error, so new or unknown empties are never silently dropped.
 ruby bin/vibe_import \
   --source "/path/to/fresh-vibe-export" \
   --target /Users/davidnorris/code/export-chats-data \
+  --expected-empty /Users/davidnorris/code/export-chats-data/.state/vibe_expected_empty.txt \
   --dry-run
 
 ruby bin/vibe_import \
   --source "/path/to/fresh-vibe-export" \
-  --target /Users/davidnorris/code/export-chats-data
+  --target /Users/davidnorris/code/export-chats-data \
+  --expected-empty /Users/davidnorris/code/export-chats-data/.state/vibe_expected_empty.txt
 ```
